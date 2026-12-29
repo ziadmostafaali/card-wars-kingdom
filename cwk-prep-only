@@ -1,3 +1,0 @@
-This file tells the Codemagic workflow card-wars-android to run the Unity
-project import only (warm the Library cache) and skip building the APK.
-Remove this file for the normal APK build.
