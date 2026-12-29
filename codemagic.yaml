@@ -2,11 +2,17 @@ workflows:
   card-wars-android:
     name: Card Wars Kingdom APK
     instance_type: mac_mini_m2
+    # Codemagic caps max_build_duration at 120 minutes; cannot go higher.
     max_build_duration: 120
     environment:
       unity: 2022.3.62f2
       groups:
         - unity
+    cache:
+      cache_paths:
+        - $CM_BUILD_DIR/Library
+        - $HOME/.gradle/caches
+        - $HOME/Library/Unity/cache
     scripts:
       - name: Pin project to Unity 2022.3.62f2
         script: |
@@ -117,13 +123,47 @@ workflows:
         script: |
           cd "$CM_BUILD_DIR"
           UNITY_BIN="$UNITY_HOME/Contents/MacOS/Unity"
+          LOG="$CM_BUILD_DIR/build.log"
           mkdir -p android
+          : > "$LOG"
+          if [ -f "$CM_BUILD_DIR/cwk-prep-only" ]; then
+            echo "PREP-ONLY: importing project (Library cache warm-up), no APK"
+            "$UNITY_BIN" -batchmode -quit -nographics \
+              -projectPath "$CM_BUILD_DIR" \
+              -buildTarget Android \
+              -logFile "$LOG" &
+            PID=$!
+            while ps -p "$PID" > /dev/null 2>&1; do
+              sleep 60
+              echo "----- $(date -u +%H:%M:%SZ) build.log tail -----"
+              tail -n 15 "$LOG" 2>/dev/null || true
+            done
+            RC=0; wait "$PID" || RC=$?
+            echo "prep exit code: $RC"
+            tail -n 80 "$LOG" 2>/dev/null || true
+            du -sh Library 2>/dev/null || true
+            exit $RC
+          fi
           "$UNITY_BIN" -batchmode -quit -nographics \
             -projectPath "$CM_BUILD_DIR" \
             -buildTarget Android \
             -executeMethod ZMBuild.BuildAndroid \
-            -logFile "$CM_BUILD_DIR/build.log" || { echo "BUILD FAILED"; tail -n 200 "$CM_BUILD_DIR/build.log"; exit 1; }
+            -logFile "$LOG" &
+          PID=$!
+          while ps -p "$PID" > /dev/null 2>&1; do
+            sleep 60
+            echo "----- $(date -u +%H:%M:%SZ) build.log tail -----"
+            tail -n 15 "$LOG" 2>/dev/null || true
+          done
+          RC=0; wait "$PID" || RC=$?
+          echo "Unity exit code: $RC"
+          if [ "$RC" -ne 0 ] || [ ! -f android/cardwars-kingdom.apk ]; then
+            echo "BUILD FAILED (rc=$RC)"
+            tail -n 200 "$LOG" 2>/dev/null || true
+            exit 1
+          fi
           ls -l android/
+          du -sh Library 2>/dev/null || true
     artifacts:
       - android/*.apk
       - build.log
