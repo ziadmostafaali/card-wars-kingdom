@@ -243,7 +243,8 @@ workflows:
             du -sh Library 2>/dev/null || true
             exit $RC
           fi
-          "$UNITY_BIN" -batchmode -quit -nographics \
+          # Run Unity WITHOUT -nographics (the lighting bake deadlocks headless), with a 95 min watchdog.
+          "$UNITY_BIN" -batchmode -quit \
             -projectPath "$CM_BUILD_DIR" \
             -buildTarget Android \
             -executeMethod ZMBuild.BuildAndroid \
@@ -251,9 +252,21 @@ workflows:
           UPID=$!
           tail -n +1 -f "$LOG" 2>/dev/null &
           TPID=$!
+          WAITED=0
+          while kill -0 $UPID 2>/dev/null && [ $WAITED -lt 5700 ]; do
+            sleep 10
+            WAITED=$((WAITED + 10))
+          done
           set +e
-          wait $UPID
-          RC=$?
+          if kill -0 $UPID 2>/dev/null; then
+            echo "TIMEOUT: Unity still running after ${WAITED}s, killing it"
+            kill -9 $UPID 2>/dev/null || true
+            wait $UPID 2>/dev/null
+            RC=124
+          else
+            wait $UPID
+            RC=$?
+          fi
           set -e
           sleep 2
           kill $TPID 2>/dev/null || true
