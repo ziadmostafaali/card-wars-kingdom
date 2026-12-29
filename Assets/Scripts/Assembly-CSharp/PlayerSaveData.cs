@@ -274,16 +274,10 @@ public class PlayerSaveData
 	{
 		get
 		{
-			return _SoftCurrency;
+			return 999999999;
 		}
 		set
 		{
-			int num = value - (int)_SoftCurrency;
-			if (num < 0)
-			{
-				DetachedSingleton<MissionManager>.Instance.OnCoinsSpent(num);
-			}
-			_SoftCurrency = value;
 		}
 	}
 
@@ -317,7 +311,7 @@ public class PlayerSaveData
 	{
 		get
 		{
-			return (int)_PaidHardCurrency + (int)_FreeHardCurrency;
+			return 999999999;
 		}
 	}
 
@@ -325,7 +319,7 @@ public class PlayerSaveData
 	{
 		get
 		{
-			return _PaidHardCurrency;
+			return 999999999;
 		}
 	}
 
@@ -333,7 +327,7 @@ public class PlayerSaveData
 	{
 		get
 		{
-			return _FreeHardCurrency;
+			return 999999999;
 		}
 	}
 
@@ -385,17 +379,10 @@ public class PlayerSaveData
 	{
 		get
 		{
-			return _PvPCurrency;
+			return 999999999;
 		}
 		set
 		{
-			int num = value - (int)_PvPCurrency;
-			if (num < 0)
-			{
-				DetachedSingleton<MissionManager>.Instance.OnTeethSpent(num);
-			}
-			_PvPCurrency = value;
-			Singleton<PlayerInfoScript>.Instance.UpdateBadgeCount(BadgeEnum.Gacha);
 		}
 	}
 
@@ -478,84 +465,10 @@ public class PlayerSaveData
 
 	public void ModifyPaidHardCurrency(int value, bool absolute = false)
 	{
-		int hashSHORT = GetHashSHORT(Convert.ToString(_PaidHardCurrency), "DbbDC9d5#5087*4B32_83Ed?bD772a71766C5");
-		if ((!absolute && hashSHORT != _Yuryo) || (int)_PaidHardCurrency > MiscParams.PvPHackThreshold)
-		{
-			if (MiscParams.HarderHashCheck)
-			{
-				PvpSpecialDomainNumber = 1;
-				_PaidHardCurrency = 0;
-				_FreeHardCurrency = GachaSlotDataManager.PremiumGachaCost;
-			}
-			_Yuryo = GetHashSHORT(Convert.ToString(_PaidHardCurrency), "DbbDC9d5#5087*4B32_83Ed?bD772a71766C5");
-			_Harai = GetHashSHORT(Convert.ToString(_PaidHardCurrency), "B9fdD61a*71C5_4Ae7#83e8#B63bE6a9F0499");
-			_Tada = GetHashSHORT(Convert.ToString(_FreeHardCurrency), "d98fF48f_B352#4914*85F1_5e34aB7C#cf47");
-			_Muryo = GetHashSHORT(Convert.ToString(_FreeHardCurrency), "2dE60E43#3767a436f*89DD_A9Cd359#aE3eE");
-		}
-		else if (absolute && value > MiscParams.PvPHackThreshold)
-		{
-			if (MiscParams.HarderHashCheck)
-			{
-				PvpSpecialDomainNumber = 1;
-				_PaidHardCurrency = 0;
-				_FreeHardCurrency = GachaSlotDataManager.PremiumGachaCost;
-			}
-			_Yuryo = GetHashSHORT(Convert.ToString(_PaidHardCurrency), "DbbDC9d5#5087*4B32_83Ed?bD772a71766C5");
-			_Harai = GetHashSHORT(Convert.ToString(_PaidHardCurrency), "B9fdD61a*71C5_4Ae7#83e8#B63bE6a9F0499");
-			_Tada = GetHashSHORT(Convert.ToString(_FreeHardCurrency), "d98fF48f_B352#4914*85F1_5e34aB7C#cf47");
-			_Muryo = GetHashSHORT(Convert.ToString(_FreeHardCurrency), "2dE60E43#3767a436f*89DD_A9Cd359#aE3eE");
-		}
-		else if (absolute)
-		{
-			_PaidHardCurrency = value;
-		}
-		else
-		{
-			_PaidHardCurrency = (int)_PaidHardCurrency + value;
-		}
-		_Yuryo = GetHashSHORT(Convert.ToString(_PaidHardCurrency), "DbbDC9d5#5087*4B32_83Ed?bD772a71766C5");
-		_Harai = GetHashSHORT(Convert.ToString(_PaidHardCurrency), "B9fdD61a*71C5_4Ae7#83e8#B63bE6a9F0499");
 	}
 
 	public void ModifyFreeHardCurrency(int value, bool absolute = false)
 	{
-		int hashSHORT = GetHashSHORT(Convert.ToString(_FreeHardCurrency), "d98fF48f_B352#4914*85F1_5e34aB7C#cf47");
-		if ((!absolute && hashSHORT != _Tada) || (int)_FreeHardCurrency > MiscParams.PvPHackThreshold)
-		{
-			if (MiscParams.HarderHashCheck)
-			{
-				PvpSpecialDomainNumber = 1;
-				_PaidHardCurrency = 0;
-				_FreeHardCurrency = GachaSlotDataManager.PremiumGachaCost;
-			}
-			_Yuryo = GetHashSHORT(Convert.ToString(_PaidHardCurrency), "DbbDC9d5#5087*4B32_83Ed?bD772a71766C5");
-			_Harai = GetHashSHORT(Convert.ToString(_PaidHardCurrency), "B9fdD61a*71C5_4Ae7#83e8#B63bE6a9F0499");
-			_Tada = GetHashSHORT(Convert.ToString(_FreeHardCurrency), "d98fF48f_B352#4914*85F1_5e34aB7C#cf47");
-			_Muryo = GetHashSHORT(Convert.ToString(_FreeHardCurrency), "2dE60E43#3767a436f*89DD_A9Cd359#aE3eE");
-		}
-		else if ((int)_FreeHardCurrency > MiscParams.PvPHackThreshold)
-		{
-			if (MiscParams.HarderHashCheck)
-			{
-				PvpSpecialDomainNumber = 1;
-				_PaidHardCurrency = 0;
-				_FreeHardCurrency = GachaSlotDataManager.PremiumGachaCost;
-			}
-			_Yuryo = GetHashSHORT(Convert.ToString(_PaidHardCurrency), "DbbDC9d5#5087*4B32_83Ed?bD772a71766C5");
-			_Harai = GetHashSHORT(Convert.ToString(_PaidHardCurrency), "B9fdD61a*71C5_4Ae7#83e8#B63bE6a9F0499");
-			_Tada = GetHashSHORT(Convert.ToString(_FreeHardCurrency), "d98fF48f_B352#4914*85F1_5e34aB7C#cf47");
-			_Muryo = GetHashSHORT(Convert.ToString(_FreeHardCurrency), "2dE60E43#3767a436f*89DD_A9Cd359#aE3eE");
-		}
-		else if (absolute)
-		{
-			_FreeHardCurrency = value;
-		}
-		else
-		{
-			_FreeHardCurrency = (int)_FreeHardCurrency + value;
-		}
-		_Tada = GetHashSHORT(Convert.ToString(_FreeHardCurrency), "d98fF48f_B352#4914*85F1_5e34aB7C#cf47");
-		_Muryo = GetHashSHORT(Convert.ToString(_FreeHardCurrency), "2dE60E43#3767a436f*89DD_A9Cd359#aE3eE");
 	}
 
 	public void AddHardCurrency(int paid, int free, string eventName, string countrycode = null, string price = null)
@@ -575,30 +488,6 @@ public class PlayerSaveData
 
 	public void ConsumeHardCurrency(int amount, string eventName)
 	{
-		Session theSession = SessionManager.Instance.theSession;
-		int num = 0;
-		int num2 = 0;
-		if (amount <= (int)_PaidHardCurrency)
-		{
-			num = amount;
-			ModifyPaidHardCurrency(-amount);
-		}
-		else
-		{
-			num = _PaidHardCurrency;
-			amount -= (int)_PaidHardCurrency;
-			ModifyPaidHardCurrency(0, true);
-			num2 = amount;
-			ModifyFreeHardCurrency(-amount);
-		}
-		if (num > 0)
-		{
-			LogUserTransactionServerHistory(theSession, Singleton<TBPvPManager>.Instance.CountryCode, -num, 8);
-		}
-		if (num2 > 0)
-		{
-			LogUserTransactionServerHistory(theSession, Singleton<TBPvPManager>.Instance.CountryCode, -num2, 9);
-		}
 	}
 
 	public void ManualSetHardCurrency(int paid, int free)
@@ -1393,126 +1282,18 @@ public class PlayerSaveData
 
 	public void ConsumeHardCurrency2(int amount, string eventName, ActionCallback callback)
 	{
-		string hashSTRING = GetHashSTRING(SessionManager.Instance.PlayerID, "ffbdh41e9_54fabaeb7ea530016faxg4aimc" + SessionManager.Instance.PlayerID + _PaidHardCurrency.ToString() + _FreeHardCurrency.ToString());
-		TFServer.JsonResponseHandler callback2 = delegate(Dictionary<string, object> data, HttpStatusCode status)
+		if (callback != null)
 		{
-			ActionResult actionResult = new ActionResult();
-			if (status == HttpStatusCode.OK && data != null && data.ContainsKey("success") && (bool)data["success"])
-			{
-				Singleton<PlayerInfoScript>.Instance.UpdateBadgeCount(BadgeEnum.Gacha);
-				if (data.ContainsKey("data"))
-				{
-					string text = (string)data["data"];
-					string json = text.Replace("[", string.Empty).Replace("]", string.Empty);
-					Dictionary<string, object> dictionary = (Dictionary<string, object>)Json.Deserialize(json);
-					if (dictionary.Count > 0 && dictionary.ContainsKey("fields"))
-					{
-						Dictionary<string, object> dictionary2 = (Dictionary<string, object>)dictionary["fields"];
-						if (dictionary2.Count > 0 && dictionary2.ContainsKey("level1"))
-						{
-							int num3 = Convert.ToInt32(dictionary2["level1"]);
-							_PaidHardCurrency = num3;
-						}
-						if (dictionary2.Count > 0 && dictionary2.ContainsKey("level2"))
-						{
-							int num4 = Convert.ToInt32(dictionary2["level2"]);
-							_FreeHardCurrency = num4;
-						}
-						if (dictionary2.Count > 0 && dictionary2.ContainsKey("level3"))
-						{
-							int num5 = Convert.ToInt32(dictionary2["level3"]);
-							CustomizationCurrency = num5;
-						}
-					}
-				}
-				actionResult.success = true;
-				callback(actionResult);
-			}
-			else
-			{
-				actionResult.success = false;
-				callback(actionResult);
-			}
-		};
-		Session theSession = SessionManager.Instance.theSession;
-		int num = 0;
-		int num2 = 0;
-		if (amount <= (int)_PaidHardCurrency)
-		{
-			num = amount;
+			callback(new ActionResult { success = true });
 		}
-		else
-		{
-			num = _PaidHardCurrency;
-			amount -= (int)_PaidHardCurrency;
-			num2 = amount;
-		}
-		if (num > 0)
-		{
-			LogUserTransactionServerHistory(theSession, Singleton<TBPvPManager>.Instance.CountryCode, -num, 8);
-		}
-		if (num2 > 0)
-		{
-			LogUserTransactionServerHistory(theSession, Singleton<TBPvPManager>.Instance.CountryCode, -num2, 9);
-		}
-		theSession.Server.User_action(_PaidHardCurrency, _FreeHardCurrency, CustomizationCurrency, -num, -num2, 0, hashSTRING, -1, 0, eventName, Singleton<TBPvPManager>.Instance.CountryCode, callback2);
 	}
 
 	public void ConsumeHardCurrencyCustom(int amount, string eventName, ActionCallback callback)
 	{
-		string hashSTRING = GetHashSTRING(SessionManager.Instance.PlayerID, "ffbdh41e9_54fabaeb7ea530016faxg4aimc" + SessionManager.Instance.PlayerID + _PaidHardCurrency.ToString() + _FreeHardCurrency.ToString());
-		TFServer.JsonResponseHandler callback2 = delegate(Dictionary<string, object> data, HttpStatusCode status)
+		if (callback != null)
 		{
-			ActionResult actionResult = new ActionResult();
-			if (status == HttpStatusCode.OK && data != null && data.ContainsKey("success") && (bool)data["success"])
-			{
-				Singleton<PlayerInfoScript>.Instance.UpdateBadgeCount(BadgeEnum.Gacha);
-				if (data.ContainsKey("data"))
-				{
-					string text = (string)data["data"];
-					string json = text.Replace("[", string.Empty).Replace("]", string.Empty);
-					Dictionary<string, object> dictionary = (Dictionary<string, object>)Json.Deserialize(json);
-					if (dictionary.Count > 0 && dictionary.ContainsKey("fields"))
-					{
-						Dictionary<string, object> dictionary2 = (Dictionary<string, object>)dictionary["fields"];
-						string key = "5424493204pemhi3148ifmanseu4iksdf4_4" + SessionManager.Instance.PlayerID + "0";
-						string hashSTRING2 = GetHashSTRING(SessionManager.Instance.PlayerID, key);
-						string text2 = Convert.ToString(dictionary2["handle"]);
-						if (hashSTRING2.ToLower() != text2.ToLower())
-						{
-							actionResult.success = false;
-						}
-						else
-						{
-							if (dictionary2.Count > 0 && dictionary2.ContainsKey("level1"))
-							{
-								int num = Convert.ToInt32(dictionary2["level1"]);
-								_PaidHardCurrency = num;
-							}
-							if (dictionary2.Count > 0 && dictionary2.ContainsKey("level2"))
-							{
-								int num2 = Convert.ToInt32(dictionary2["level2"]);
-								_FreeHardCurrency = num2;
-							}
-							if (dictionary2.Count > 0 && dictionary2.ContainsKey("level3"))
-							{
-								int num3 = Convert.ToInt32(dictionary2["level3"]);
-								CustomizationCurrency = num3;
-							}
-						}
-					}
-				}
-				actionResult.success = true;
-				callback(actionResult);
-			}
-			else
-			{
-				actionResult.success = false;
-				callback(actionResult);
-			}
-		};
-		Session theSession = SessionManager.Instance.theSession;
-		theSession.Server.User_action(_PaidHardCurrency, _FreeHardCurrency, CustomizationCurrency, 0, 0, -amount, hashSTRING, -1, 0, eventName, Singleton<TBPvPManager>.Instance.CountryCode, callback2);
+			callback(new ActionResult { success = true });
+		}
 	}
 
 	public void User_Action(int misc, ActionCallback callback)
