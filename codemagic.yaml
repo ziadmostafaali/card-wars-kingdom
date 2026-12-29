@@ -1,1 +1,207 @@
-PLACEHOLDER
+workflows:
+  card-wars-android:
+    name: Card Wars Kingdom APK
+    instance_type: mac_mini_m2
+    # Codemagic caps max_build_duration at 120 minutes; cannot go higher.
+    max_build_duration: 120
+    environment:
+      unity: 2022.3.62f2
+      groups:
+        - unity
+    cache:
+      cache_paths:
+        - $CM_BUILD_DIR/Library
+        - $HOME/.gradle/caches
+        - $HOME/Library/Unity/cache
+    scripts:
+      - name: Pin project to Unity 2022.3.62f2
+        script: |
+          cd "$CM_BUILD_DIR"
+          printf 'm_EditorVersion: 2022.3.62f2\nm_EditorVersionWithRevision: 2022.3.62f2 (7670c08855a9)\n' > ProjectSettings/ProjectVersion.txt
+          cat ProjectSettings/ProjectVersion.txt
+          echo "UNITY_HOME=$UNITY_HOME"
+          ls -l "$UNITY_HOME/Contents/MacOS/Unity"
+
+      - name: Activate Unity license
+        script: |
+          cd "$CM_BUILD_DIR"
+          UNITY_BIN="$UNITY_HOME/Contents/MacOS/Unity"
+          CLIENT=""
+          for c in \
+            "$UNITY_HOME/Contents/Frameworks/UnityLicensingClient.app/Contents/MacOS/Unity.Licensing.Client" \
+            "$UNITY_HOME/Contents/Helpers/UnityLicensingClient.app/Contents/MacOS/Unity.Licensing.Client" \
+            "$UNITY_HOME/Contents/Resources/Licensing/Client/Unity.Licensing.Client" \
+            "/Applications/Unity Hub.app/Contents/Frameworks/UnityLicensingClient.app/Contents/MacOS/Unity.Licensing.Client" \
+            "/Applications/Unity Hub.app/Contents/Frameworks/UnityLicensingClient_V1.app/Contents/MacOS/Unity.Licensing.Client"; do
+            if [ -x "$c" ]; then CLIENT="$c"; break; fi
+          done
+          if [ -z "$CLIENT" ]; then
+            CLIENT=$(find "$UNITY_HOME" "/Applications/Unity" "/Applications/Unity Hub.app" -name 'Unity.Licensing.Client' -type f 2>/dev/null | head -n 1 || true)
+          fi
+          echo "licensing client: ${CLIENT:-<not found>}"
+          ACTIVATED=0
+          if [ -n "$CLIENT" ]; then
+            HELP="$("$CLIENT" --help 2>&1 || true)"
+            echo "$HELP" | head -n 30
+            if echo "$HELP" | grep -q -- '--include-personal'; then
+              FLAGS="--activate-all --include-personal"
+            else
+              FLAGS="--activate-all"
+            fi
+            echo "flags: $FLAGS"
+            for i in 1 2 3 4 5; do
+              "$CLIENT" $FLAGS --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" > license.log 2>&1 || true
+              sed -e "s/$UNITY_PASSWORD/***/g" license.log
+              if grep -qiE 'No seat available|No license activation found for this computer' license.log; then
+                if grep -qF 'ASSIGN_SEAT' license.log && ! grep -qi 'No seat available' license.log; then
+                  echo "seat assigned but licence file missing, retry $i"
+                  sleep 15
+                  continue
+                fi
+                echo "client activation: no seat"
+                break
+              fi
+              ACTIVATED=1
+              break
+            done
+          fi
+          if [ "$ACTIVATED" != "1" ] && [ -z "${UNITY_SERIAL:-}" ]; then
+            echo "falling back to editor activation"
+            "$UNITY_BIN" -batchmode -quit -nographics -logFile license_editor.log \
+              -projectPath "$CM_BUILD_DIR" \
+              -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" > /dev/null 2>&1 || true
+            grep -iE "Serial number assigned|entitlement|license (is|has)|error" license_editor.log | tail -n 40 || true
+            if grep -q "Serial number assigned to" license_editor.log; then ACTIVATED=1; fi
+          fi
+          if [ "$ACTIVATED" != "1" ] && [ -n "${UNITY_SERIAL:-}" ]; then
+            "$UNITY_BIN" -batchmode -quit -nographics -logFile license_editor.log \
+              -projectPath "$CM_BUILD_DIR" \
+              -serial "$UNITY_SERIAL" -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" || true
+            tail -n 60 license_editor.log || true
+            if grep -qE "Next license update check is after|Serial number assigned to" license_editor.log; then ACTIVATED=1; fi
+          fi
+          if [ "$ACTIVATED" != "1" ]; then
+            echo "ACTIVATION FAILED"
+            tail -n 80 license.log 2>/dev/null || true
+            tail -n 80 license_editor.log 2>/dev/null || true
+            exit 1
+          fi
+          echo "LICENSE OK"
+
+      - name: Ensure Android build support (diagnostics)
+        script: |
+          cd "$CM_BUILD_DIR"
+          echo "UNITY_HOME=$UNITY_HOME"
+          echo "ANDROID_HOME=${ANDROID_HOME:-<unset>} ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>} JAVA_HOME=${JAVA_HOME:-<unset>}"
+          echo "--- modules in editor ---"
+          ls -d "$UNITY_HOME/Contents/PlaybackEngines"/* 2>/dev/null || echo "no PlaybackEngines dir"
+          ls "$UNITY_HOME/Contents/PlaybackEngines/AndroidPlayer" 2>/dev/null | head -30 || true
+          echo "--- machine android/jdk ---"
+          which java || true
+          java -version 2>&1 | head -3 || true
+          ls -d "$HOME/Library/Android/sdk" 2>/dev/null && ls "$HOME/Library/Android/sdk" || echo "no ~/Library/Android/sdk"
+          ls -d /Library/Java/JavaVirtualMachines/* 2>/dev/null || echo "no /Library/Java/JavaVirtualMachines"
+          ls -d "/Applications/Android Studio.app" 2>/dev/null || true
+          HUB="/Applications/Unity Hub.app/Contents/MacOS/Unity Hub"
+          if [ ! -d "$UNITY_HOME/Contents/PlaybackEngines/AndroidPlayer" ]; then
+            echo "ANDROID MODULE MISSING - installing via Unity Hub CLI"
+            if [ -x "$HUB" ]; then
+              "$HUB" -- --headless install-modules --version 2022.3.62f2 -m android android-sdk-ndk-tools android-open-jdk --childModules 2>&1 | tail -40 || true
+              ls -d "$UNITY_HOME/Contents/PlaybackEngines"/* 2>/dev/null || true
+            else
+              echo "Unity Hub not found at $HUB"
+            fi
+          fi
+          echo "--- after ---"
+          ls "$UNITY_HOME/Contents/PlaybackEngines/AndroidPlayer" 2>/dev/null | head -30 || true
+
+      - name: Patch project settings (Mono, ARMv7, no stripping)
+        script: |
+          cd "$CM_BUILD_DIR"
+          python3 tools/zm_patch_settings.py
+          grep -nE "scriptingBackend|managedStrippingLevel|stripEngineCode|il2cppCodeGeneration|AndroidTargetArchitectures|Android: [01]" ProjectSettings/ProjectSettings.asset | head -30
+
+      - name: Apply ZM changes (unlimited money, Arabic default)
+        script: |
+          cd "$CM_BUILD_DIR"
+          python3 tools/zm_patch_game.py
+          git --no-pager diff --stat | tail -10
+
+      - name: Replace Cartoon Network boot video with ZM logo
+        script: |
+          cd "$CM_BUILD_DIR"
+          command -v ffmpeg >/dev/null 2>&1 || { export HOMEBREW_NO_AUTO_UPDATE=1; brew install ffmpeg; }
+          FONT=""
+          for f in "/System/Library/Fonts/Supplemental/Arial Bold.ttf" "/System/Library/Fonts/Supplemental/Arial.ttf" "/Library/Fonts/Arial Bold.ttf" "/System/Library/Fonts/Helvetica.ttc"; do
+            if [ -f "$f" ]; then FONT="$f"; break; fi
+          done
+          [ -n "$FONT" ] || { echo "no font found"; ls /System/Library/Fonts/Supplemental | head -30; exit 1; }
+          cp "$FONT" /tmp/zmfont.ttf
+          ffmpeg -y -hide_banner -loglevel error \
+            -f lavfi -i "color=c=0x0B1B2E:s=1920x1080:r=24:d=5" \
+            -f lavfi -i "anullsrc=channel_layout=stereo:sample_rate=48000" \
+            -vf "drawtext=fontfile=/tmp/zmfont.ttf:text='ZM':fontcolor=0x00E5FF:fontsize=520:x=(w-text_w)/2:y=(h-text_h)/2-40:borderw=10:bordercolor=0x0AA6C9,fade=t=in:st=0:d=0.6,fade=t=out:st=4.4:d=0.6" \
+            -t 5 -c:v libx264 -profile:v baseline -level 3.1 -pix_fmt yuv420p -r 24 \
+            -c:a aac -ar 48000 -ac 2 -b:a 128k -shortest -movflags +faststart \
+            Assets/StreamingAssets/Videos/CNGamesLogo.mp4
+          ls -l Assets/StreamingAssets/Videos/CNGamesLogo.mp4
+
+      - name: Build Android APK
+        script: |
+          cd "$CM_BUILD_DIR"
+          UNITY_BIN="$UNITY_HOME/Contents/MacOS/Unity"
+          LOG="$CM_BUILD_DIR/build.log"
+          mkdir -p android
+          : > "$LOG"
+          # pick up Android SDK / JDK / NDK present on the machine so Unity finds them
+          for d in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$HOME/Library/Android/sdk" "/usr/local/share/android-sdk"; do
+            if [ -n "$d" ] && [ -d "$d" ]; then export ANDROID_HOME="$d"; export ANDROID_SDK_ROOT="$d"; break; fi
+          done
+          if [ -z "${JAVA_HOME:-}" ]; then
+            for d in "$UNITY_HOME/Contents/PlaybackEngines/AndroidPlayer/OpenJDK" "$UNITY_HOME/Contents/PlaybackEngines/AndroidPlayer/JDK" "/Applications/Android Studio.app/Contents/jbr/Contents/Home" /Library/Java/JavaVirtualMachines/*/Contents/Home; do
+              if [ -d "$d" ]; then export JAVA_HOME="$d"; break; fi
+            done
+          fi
+          if [ -z "${ANDROID_NDK_HOME:-}" ] && [ -d "$UNITY_HOME/Contents/PlaybackEngines/AndroidPlayer/NDK" ]; then
+            export ANDROID_NDK_HOME="$UNITY_HOME/Contents/PlaybackEngines/AndroidPlayer/NDK"
+          fi
+          echo "ANDROID_HOME=${ANDROID_HOME:-<unset>} ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>} JAVA_HOME=${JAVA_HOME:-<unset>} ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-<unset>}"
+          if [ -f "$CM_BUILD_DIR/cwk-prep-only" ]; then
+            echo "PREP-ONLY: importing project (Library cache warm-up), no APK"
+            "$UNITY_BIN" -batchmode -quit -nographics \
+              -projectPath "$CM_BUILD_DIR" \
+              -buildTarget Android \
+              -logFile /dev/stdout 2>&1 | tee "$LOG"
+            RC=${PIPESTATUS[0]}
+            echo "prep exit code: $RC"
+            du -sh Library 2>/dev/null || true
+            exit $RC
+          fi
+          "$UNITY_BIN" -batchmode -quit -nographics \
+            -projectPath "$CM_BUILD_DIR" \
+            -buildTarget Android \
+            -executeMethod ZMBuild.BuildAndroid \
+            -logFile /dev/stdout 2>&1 | tee "$LOG"
+          RC=${PIPESTATUS[0]}
+          echo "Unity exit code: $RC"
+          if [ "$RC" -ne 0 ] || [ ! -f android/cardwars-kingdom.apk ]; then
+            echo "BUILD FAILED (rc=$RC)"
+            exit 1
+          fi
+          ls -l android/
+          du -sh Library 2>/dev/null || true
+    artifacts:
+      - android/*.apk
+      - build.log
+      - license.log
+      - license_editor.log
+    publishing:
+      scripts:
+        - name: Return Unity license seat
+          script: |
+            cd "$CM_BUILD_DIR"
+            UNITY_BIN="$UNITY_HOME/Contents/MacOS/Unity"
+            "$UNITY_BIN" -batchmode -nographics -quit -returnlicense \
+              -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" \
+              -projectPath "$CM_BUILD_DIR" > return.log 2>&1 || true
+            grep -iE "return|entitlement|license" return.log | tail -n 20 || true
