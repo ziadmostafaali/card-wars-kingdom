@@ -2074,12 +2074,6 @@ public class PlayerInfoScript : Singleton<PlayerInfoScript>
 
 	private void CheckSimpleHacking()
 	{
-		if (SaveData.PaidHardCurrency >= MiscParams.PvPHackThreshold || SaveData.FreeHardCurrency >= MiscParams.PvPHackThreshold)
-		{
-			SaveData.PvpSpecialDomainNumber = 1;
-			SaveData.ChatSpecialDomainNumber = 1;
-		}
-
 		SaveData.ReadWriteParam = 1981;
 	}
 
@@ -2792,7 +2786,7 @@ public class PlayerInfoScript : Singleton<PlayerInfoScript>
 	public PvpMatchResultDetails RegisterPvpMatchResult(bool won, bool forceRankedLoss = false)
 	{
 		PvpMatchResultDetails pvpMatchResultDetails = new PvpMatchResultDetails();
-		pvpMatchResultDetails.Won = won;
+		pvPMatchResultDetails.Won = won;
 		if (PvPData.HistoryEntryForThisMatch != null)
 		{
 			BattleHistoryLocalSavesManager.Instance.FinalizeHistoryEntry(PvPData.HistoryEntryForThisMatch, won);
