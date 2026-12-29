@@ -20,12 +20,65 @@ workflows:
         script: |
           cd "$CM_BUILD_DIR"
           UNITY_BIN="$UNITY_HOME/Contents/MacOS/Unity"
-          if [ -n "${UNITY_SERIAL:-}" ]; then
-            "$UNITY_BIN" -batchmode -quit -nographics -logFile license.log \
-              -serial "$UNITY_SERIAL" -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" || { echo "ACTIVATION FAILED"; tail -n 80 license.log; exit 1; }
-          else
-            "$UNITY_BIN" -batchmode -quit -nographics -logFile license.log \
-              -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" || { echo "ACTIVATION FAILED"; tail -n 80 license.log; exit 1; }
+          CLIENT=""
+          for c in \
+            "$UNITY_HOME/Contents/Frameworks/UnityLicensingClient.app/Contents/MacOS/Unity.Licensing.Client" \
+            "$UNITY_HOME/Contents/Helpers/UnityLicensingClient.app/Contents/MacOS/Unity.Licensing.Client" \
+            "$UNITY_HOME/Contents/Resources/Licensing/Client/Unity.Licensing.Client" \
+            "/Applications/Unity Hub.app/Contents/Frameworks/UnityLicensingClient.app/Contents/MacOS/Unity.Licensing.Client" \
+            "/Applications/Unity Hub.app/Contents/Frameworks/UnityLicensingClient_V1.app/Contents/MacOS/Unity.Licensing.Client"; do
+            if [ -x "$c" ]; then CLIENT="$c"; break; fi
+          done
+          if [ -z "$CLIENT" ]; then
+            CLIENT=$(find "$UNITY_HOME" "/Applications/Unity" "/Applications/Unity Hub.app" -name 'Unity.Licensing.Client' -type f 2>/dev/null | head -n 1 || true)
+          fi
+          echo "licensing client: ${CLIENT:-<not found>}"
+          ACTIVATED=0
+          if [ -n "$CLIENT" ]; then
+            HELP="$("$CLIENT" --help 2>&1 || true)"
+            echo "$HELP" | head -n 30
+            if echo "$HELP" | grep -q -- '--include-personal'; then
+              FLAGS="--activate-all --include-personal"
+            else
+              FLAGS="--activate-all"
+            fi
+            echo "flags: $FLAGS"
+            for i in 1 2 3 4 5; do
+              "$CLIENT" $FLAGS --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" > license.log 2>&1 || true
+              sed -e "s/$UNITY_PASSWORD/***/g" license.log
+              if grep -qiE 'No seat available|No license activation found for this computer' license.log; then
+                if grep -qF 'ASSIGN_SEAT' license.log && ! grep -qi 'No seat available' license.log; then
+                  echo "seat assigned but licence file missing, retry $i"
+                  sleep 15
+                  continue
+                fi
+                echo "client activation: no seat"
+                break
+              fi
+              ACTIVATED=1
+              break
+            done
+          fi
+          if [ "$ACTIVATED" != "1" ] && [ -z "${UNITY_SERIAL:-}" ]; then
+            echo "falling back to editor activation"
+            "$UNITY_BIN" -batchmode -quit -nographics -logFile license_editor.log \
+              -projectPath "$CM_BUILD_DIR" \
+              -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" > /dev/null 2>&1 || true
+            grep -iE "Serial number assigned|entitlement|license (is|has)|error" license_editor.log | tail -n 40 || true
+            if grep -q "Serial number assigned to" license_editor.log; then ACTIVATED=1; fi
+          fi
+          if [ "$ACTIVATED" != "1" ] && [ -n "${UNITY_SERIAL:-}" ]; then
+            "$UNITY_BIN" -batchmode -quit -nographics -logFile license_editor.log \
+              -projectPath "$CM_BUILD_DIR" \
+              -serial "$UNITY_SERIAL" -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" || true
+            tail -n 60 license_editor.log || true
+            if grep -qE "Next license update check is after|Serial number assigned to" license_editor.log; then ACTIVATED=1; fi
+          fi
+          if [ "$ACTIVATED" != "1" ]; then
+            echo "ACTIVATION FAILED"
+            tail -n 80 license.log 2>/dev/null || true
+            tail -n 80 license_editor.log 2>/dev/null || true
+            exit 1
           fi
           echo "LICENSE OK"
 
@@ -75,3 +128,14 @@ workflows:
       - android/*.apk
       - build.log
       - license.log
+      - license_editor.log
+    publishing:
+      scripts:
+        - name: Return Unity license seat
+          script: |
+            cd "$CM_BUILD_DIR"
+            UNITY_BIN="$UNITY_HOME/Contents/MacOS/Unity"
+            "$UNITY_BIN" -batchmode -nographics -quit -returnlicense \
+              -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" \
+              -projectPath "$CM_BUILD_DIR" > return.log 2>&1 || true
+            grep -iE "return|entitlement|license" return.log | tail -n 20 || true
