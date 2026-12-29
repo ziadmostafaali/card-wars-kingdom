@@ -22,6 +22,84 @@ workflows:
           echo "UNITY_HOME=$UNITY_HOME"
           ls -l "$UNITY_HOME/Contents/MacOS/Unity"
 
+      - name: Install Android build support module
+        script: |
+          cd "$CM_BUILD_DIR"
+          UNITY_ROOT="$(cd "$(dirname "$UNITY_HOME")" && pwd)"
+          AP="$UNITY_ROOT/PlaybackEngines/AndroidPlayer"
+          AP2="$UNITY_HOME/Contents/PlaybackEngines/AndroidPlayer"
+          echo "UNITY_HOME=$UNITY_HOME"
+          echo "UNITY_ROOT=$UNITY_ROOT"
+          if [ ! -f "$AP/UnityEditor.Android.Extensions.dll" ] && [ -f "$AP2/UnityEditor.Android.Extensions.dll" ]; then
+            AP="$AP2"
+            echo "using module at $AP"
+          fi
+          if [ -f "$AP/UnityEditor.Android.Extensions.dll" ]; then
+            echo "Android Build Support already present at $AP"
+          else
+            TMPD="$CM_BUILD_DIR/.android_mod"
+            rm -rf "$TMPD"; mkdir -p "$TMPD" "$AP"
+            PKG="$TMPD/android-support.pkg"
+            echo "Downloading Unity 2022.3.62f2 Android Build Support..."
+            curl -fL --retry 3 -C - -o "$PKG" "https://download.unity3d.com/download_unity/7670c08855a9/MacEditorTargetInstaller/UnitySetup-Android-Support-for-Editor-2022.3.62f2.pkg"
+            ls -lh "$PKG"
+            pkgutil --expand-full "$PKG" "$TMPD/x"
+            PAYLOAD=$(find "$TMPD/x" -maxdepth 5 -type d -name Payload | head -n 1)
+            echo "payload: ${PAYLOAD:-<none>}"
+            if [ -n "$PAYLOAD" ] && [ -d "$PAYLOAD/PlaybackEngines/AndroidPlayer" ]; then
+              ditto "$PAYLOAD/PlaybackEngines/AndroidPlayer" "$AP"
+            elif [ -n "$PAYLOAD" ] && [ "$(basename "$PAYLOAD")" = "AndroidPlayer" ]; then
+              ditto "$PAYLOAD" "$AP"
+            elif [ -n "$PAYLOAD" ] && [ -d "$PAYLOAD/PlaybackEngines" ]; then
+              mkdir -p "$UNITY_ROOT/PlaybackEngines"
+              ditto "$PAYLOAD/PlaybackEngines" "$UNITY_ROOT/PlaybackEngines"
+              AP="$UNITY_ROOT/PlaybackEngines/AndroidPlayer"
+            else
+              echo "Unexpected package layout:"
+              find "$TMPD/x" -maxdepth 4 | head -n 60
+              exit 1
+            fi
+            rm -rf "$TMPD"
+          fi
+          # Unity's OpenJDK 11 (part of the Android module; downloaded separately if missing)
+          JH=""
+          for cand in "$AP/OpenJDK/Contents/Home" "$AP/OpenJDK" "$AP"/OpenJDK/*/Contents/Home "$AP"/OpenJDK/*; do
+            if [ -x "$cand/bin/java" ]; then JH="$cand"; break; fi
+          done
+          if [ -z "$JH" ]; then
+            echo "Downloading Unity OpenJDK 11..."
+            rm -rf "$AP/OpenJDK"; mkdir -p "$AP/OpenJDK"
+            curl -fL --retry 3 -o "$CM_BUILD_DIR/.jdk.zip" "https://download.unity3d.com/download_unity/open-jdk/open-jdk-mac-x64/jdk11.0.14.1-1_236fc2e31a8b6da32fbcf8624815f509c51605580cb2c6285e55510362f272f8.zip"
+            unzip -q -o "$CM_BUILD_DIR/.jdk.zip" -d "$AP/OpenJDK"
+            rm -f "$CM_BUILD_DIR/.jdk.zip"
+            for cand in "$AP/OpenJDK/Contents/Home" "$AP/OpenJDK" "$AP"/OpenJDK/*/Contents/Home "$AP"/OpenJDK/*; do
+              if [ -x "$cand/bin/java" ]; then JH="$cand"; break; fi
+            done
+          fi
+          echo "JDK: ${JH:-<not found>}"
+          # Android SDK / NDK: the module's own if present, otherwise the ones on the build machine
+          if [ ! -d "$AP/SDK" ] && [ ! -L "$AP/SDK" ]; then
+            for d in /usr/local/share/android-sdk "$HOME/Library/Android/sdk"; do
+              if [ -d "$d" ]; then ln -s "$d" "$AP/SDK"; echo "SDK -> $d"; break; fi
+            done
+          fi
+          if [ ! -d "$AP/NDK" ] && [ ! -L "$AP/NDK" ]; then
+            for d in /usr/local/share/android-sdk/ndk/* "$HOME/Library/Android/sdk/ndk/"*; do
+              if [ -d "$d" ]; then ln -s "$d" "$AP/NDK"; echo "NDK -> $d"; break; fi
+            done
+          fi
+          mkdir -p "$UNITY_HOME/Contents/PlaybackEngines"
+          if [ ! -e "$AP2" ]; then ln -s "$AP" "$AP2"; fi
+          echo "--- AndroidPlayer content ---"
+          ls -la "$AP" | head -n 40
+          echo "--- SDK content ---"
+          ls "$AP/SDK" 2>/dev/null | head -n 20 || true
+          if [ ! -f "$AP/UnityEditor.Android.Extensions.dll" ] || [ -z "$JH" ]; then
+            echo "ANDROID MODULE INSTALL FAILED"
+            exit 1
+          fi
+          echo "ANDROID MODULE READY"
+
       - name: Activate Unity license
         script: |
           cd "$CM_BUILD_DIR"
@@ -88,33 +166,6 @@ workflows:
           fi
           echo "LICENSE OK"
 
-      - name: Ensure Android build support (diagnostics)
-        script: |
-          cd "$CM_BUILD_DIR"
-          echo "UNITY_HOME=$UNITY_HOME"
-          echo "ANDROID_HOME=${ANDROID_HOME:-<unset>} ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>} JAVA_HOME=${JAVA_HOME:-<unset>}"
-          echo "--- modules in editor ---"
-          ls -d "$UNITY_HOME/Contents/PlaybackEngines"/* 2>/dev/null || echo "no PlaybackEngines dir"
-          ls "$UNITY_HOME/Contents/PlaybackEngines/AndroidPlayer" 2>/dev/null | head -30 || true
-          echo "--- machine android/jdk ---"
-          which java || true
-          java -version 2>&1 | head -3 || true
-          ls -d "$HOME/Library/Android/sdk" 2>/dev/null && ls "$HOME/Library/Android/sdk" || echo "no ~/Library/Android/sdk"
-          ls -d /Library/Java/JavaVirtualMachines/* 2>/dev/null || echo "no /Library/Java/JavaVirtualMachines"
-          ls -d "/Applications/Android Studio.app" 2>/dev/null || true
-          HUB="/Applications/Unity Hub.app/Contents/MacOS/Unity Hub"
-          if [ ! -d "$UNITY_HOME/Contents/PlaybackEngines/AndroidPlayer" ]; then
-            echo "ANDROID MODULE MISSING - installing via Unity Hub CLI"
-            if [ -x "$HUB" ]; then
-              "$HUB" -- --headless install-modules --version 2022.3.62f2 -m android android-sdk-ndk-tools android-open-jdk --childModules 2>&1 | tail -40 || true
-              ls -d "$UNITY_HOME/Contents/PlaybackEngines"/* 2>/dev/null || true
-            else
-              echo "Unity Hub not found at $HUB"
-            fi
-          fi
-          echo "--- after ---"
-          ls "$UNITY_HOME/Contents/PlaybackEngines/AndroidPlayer" 2>/dev/null | head -30 || true
-
       - name: Patch project settings (Mono, ARMv7, no stripping)
         script: |
           cd "$CM_BUILD_DIR"
@@ -150,30 +201,45 @@ workflows:
         script: |
           cd "$CM_BUILD_DIR"
           UNITY_BIN="$UNITY_HOME/Contents/MacOS/Unity"
+          UNITY_ROOT="$(cd "$(dirname "$UNITY_HOME")" && pwd)"
+          AP="$UNITY_ROOT/PlaybackEngines/AndroidPlayer"
+          [ -d "$AP" ] || AP="$UNITY_HOME/Contents/PlaybackEngines/AndroidPlayer"
           LOG="$CM_BUILD_DIR/build.log"
           mkdir -p android
           : > "$LOG"
-          # pick up Android SDK / JDK / NDK present on the machine so Unity finds them
-          for d in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$HOME/Library/Android/sdk" "/usr/local/share/android-sdk"; do
-            if [ -n "$d" ] && [ -d "$d" ]; then export ANDROID_HOME="$d"; export ANDROID_SDK_ROOT="$d"; break; fi
+          # pick up the installed Android module's SDK/JDK/NDK, else the machine's
+          SDK_DIR="$AP/SDK"
+          [ -d "$SDK_DIR" ] || SDK_DIR="/usr/local/share/android-sdk"
+          [ -d "$SDK_DIR" ] || SDK_DIR="$HOME/Library/Android/sdk"
+          export ANDROID_HOME="$SDK_DIR"
+          export ANDROID_SDK_ROOT="$SDK_DIR"
+          export JAVA_HOME=""
+          for cand in "$AP/OpenJDK/Contents/Home" "$AP/OpenJDK" "$AP"/OpenJDK/*/Contents/Home /Library/Java/JavaVirtualMachines/*/Contents/Home; do
+            if [ -x "$cand/bin/java" ]; then export JAVA_HOME="$cand"; break; fi
           done
-          if [ -z "${JAVA_HOME:-}" ]; then
-            for d in "$UNITY_HOME/Contents/PlaybackEngines/AndroidPlayer/OpenJDK" "$UNITY_HOME/Contents/PlaybackEngines/AndroidPlayer/JDK" "/Applications/Android Studio.app/Contents/jbr/Contents/Home" /Library/Java/JavaVirtualMachines/*/Contents/Home; do
-              if [ -d "$d" ]; then export JAVA_HOME="$d"; break; fi
-            done
-          fi
-          if [ -z "${ANDROID_NDK_HOME:-}" ] && [ -d "$UNITY_HOME/Contents/PlaybackEngines/AndroidPlayer/NDK" ]; then
-            export ANDROID_NDK_HOME="$UNITY_HOME/Contents/PlaybackEngines/AndroidPlayer/NDK"
-          fi
+          export ANDROID_NDK_HOME=""
+          for cand in "$AP/NDK" /usr/local/share/android-sdk/ndk/* "$HOME/Library/Android/sdk/ndk/"*; do
+            if [ -d "$cand" ]; then export ANDROID_NDK_HOME="$cand"; break; fi
+          done
+          PATH="$JAVA_HOME/bin:$PATH"
           echo "ANDROID_HOME=${ANDROID_HOME:-<unset>} ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>} JAVA_HOME=${JAVA_HOME:-<unset>} ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-<unset>}"
           if [ -f "$CM_BUILD_DIR/cwk-prep-only" ]; then
             echo "PREP-ONLY: importing project (Library cache warm-up), no APK"
             "$UNITY_BIN" -batchmode -quit -nographics \
               -projectPath "$CM_BUILD_DIR" \
               -buildTarget Android \
-              -logFile /dev/stdout 2>&1 | tee "$LOG"
-            RC=${PIPESTATUS[0]}
+              -logFile "$LOG" &
+            UPID=$!
+            tail -n +1 -f "$LOG" 2>/dev/null &
+            TPID=$!
+            set +e
+            wait $UPID
+            RC=$?
+            set -e
+            sleep 2
+            kill $TPID 2>/dev/null || true
             echo "prep exit code: $RC"
+            tail -n 60 "$LOG" || true
             du -sh Library 2>/dev/null || true
             exit $RC
           fi
@@ -181,11 +247,22 @@ workflows:
             -projectPath "$CM_BUILD_DIR" \
             -buildTarget Android \
             -executeMethod ZMBuild.BuildAndroid \
-            -logFile /dev/stdout 2>&1 | tee "$LOG"
-          RC=${PIPESTATUS[0]}
+            -logFile "$LOG" &
+          UPID=$!
+          tail -n +1 -f "$LOG" 2>/dev/null &
+          TPID=$!
+          set +e
+          wait $UPID
+          RC=$?
+          set -e
+          sleep 2
+          kill $TPID 2>/dev/null || true
           echo "Unity exit code: $RC"
+          echo "--- last 120 lines of build.log ---"
+          tail -n 120 "$LOG" || true
           if [ "$RC" -ne 0 ] || [ ! -f android/cardwars-kingdom.apk ]; then
             echo "BUILD FAILED (rc=$RC)"
+            grep -iE "error|exception|failed|missing|not found|android" "$LOG" | tail -n 80 || true
             exit 1
           fi
           ls -l android/
