@@ -1,0 +1,68 @@
+workflows:
+  card-wars-android:
+    name: Card Wars Kingdom APK
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      unity: 2022.3.62f3
+      groups:
+        - unity
+      vars:
+        UNITY_BIN: $UNITY_HOME/Contents/MacOS/Unity
+    scripts:
+      - name: Activate Unity license
+        script: |
+          cd "$CM_BUILD_DIR"
+          if [ -n "${UNITY_SERIAL:-}" ]; then
+            "$UNITY_BIN" -batchmode -quit -nographics -logFile license.log \
+              -serial "$UNITY_SERIAL" -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" || { tail -n 60 license.log; exit 1; }
+          else
+            "$UNITY_BIN" -batchmode -quit -nographics -logFile license.log \
+              -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" || { tail -n 60 license.log; exit 1; }
+          fi
+          echo "LICENSE OK"
+
+      - name: Patch project settings (Mono, ARMv7, no stripping)
+        script: |
+          cd "$CM_BUILD_DIR"
+          python3 tools/zm_patch_settings.py
+          grep -nE "scriptingBackend|managedStrippingLevel|stripEngineCode|il2cppCodeGeneration|AndroidTargetArchitectures|Android: [01]" ProjectSettings/ProjectSettings.asset | head -30
+
+      - name: Apply ZM changes (unlimited money, Arabic default)
+        script: |
+          cd "$CM_BUILD_DIR"
+          python3 tools/zm_patch_game.py
+          git --no-pager diff --stat | tail -10
+
+      - name: Replace Cartoon Network boot video with ZM logo
+        script: |
+          cd "$CM_BUILD_DIR"
+          command -v ffmpeg >/dev/null 2>&1 || { export HOMEBREW_NO_AUTO_UPDATE=1; brew install ffmpeg; }
+          FONT=""
+          for f in "/System/Library/Fonts/Supplemental/Arial Bold.ttf" "/System/Library/Fonts/Supplemental/Arial.ttf" "/Library/Fonts/Arial Bold.ttf" "/System/Library/Fonts/Helvetica.ttc"; do
+            if [ -f "$f" ]; then FONT="$f"; break; fi
+          done
+          [ -n "$FONT" ] || { echo "no font found"; ls /System/Library/Fonts/Supplemental | head -30; exit 1; }
+          cp "$FONT" /tmp/zmfont.ttf
+          ffmpeg -y -hide_banner -loglevel error \
+            -f lavfi -i "color=c=0x0B1B2E:s=1920x1080:r=24:d=5" \
+            -f lavfi -i "anullsrc=channel_layout=stereo:sample_rate=48000" \
+            -vf "drawtext=fontfile=/tmp/zmfont.ttf:text='ZM':fontcolor=0x00E5FF:fontsize=520:x=(w-text_w)/2:y=(h-text_h)/2-40:borderw=10:bordercolor=0x0AA6C9,fade=t=in:st=0:d=0.6,fade=t=out:st=4.4:d=0.6" \
+            -t 5 -c:v libx264 -profile:v baseline -level 3.1 -pix_fmt yuv420p -r 24 \
+            -c:a aac -ar 48000 -ac 2 -b:a 128k -shortest -movflags +faststart \
+            Assets/StreamingAssets/Videos/CNGamesLogo.mp4
+          ls -l Assets/StreamingAssets/Videos/CNGamesLogo.mp4
+
+      - name: Build Android APK
+        script: |
+          cd "$CM_BUILD_DIR"
+          mkdir -p android
+          "$UNITY_BIN" -batchmode -quit -nographics \
+            -projectPath "$CM_BUILD_DIR" \
+            -buildTarget Android \
+            -executeMethod ZMBuild.BuildAndroid \
+            -logFile "$CM_BUILD_DIR/build.log" || { tail -n 200 "$CM_BUILD_DIR/build.log"; exit 1; }
+          ls -l android/
+    artifacts:
+      - android/*.apk
+      - build.log
