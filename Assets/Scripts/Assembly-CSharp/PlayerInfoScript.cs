@@ -2786,7 +2786,7 @@ public class PlayerInfoScript : Singleton<PlayerInfoScript>
 	public PvpMatchResultDetails RegisterPvpMatchResult(bool won, bool forceRankedLoss = false)
 	{
 		PvpMatchResultDetails pvpMatchResultDetails = new PvpMatchResultDetails();
-		pvPMatchResultDetails.Won = won;
+		pvpMatchResultDetails.Won = won;
 		if (PvPData.HistoryEntryForThisMatch != null)
 		{
 			BattleHistoryLocalSavesManager.Instance.FinalizeHistoryEntry(PvPData.HistoryEntryForThisMatch, won);
